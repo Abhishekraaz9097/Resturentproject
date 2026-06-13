@@ -1,0 +1,15 @@
+node_modules/
+*.local
+
+.next/
+cloudFunctions/.next/
+node_modules/
+
+
+.env
+.env.local
+secrets/
+serviceAccountKey.json
+serviceAccountKey.json.json
+.genkit/
+cache/

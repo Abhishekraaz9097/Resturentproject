@@ -1,0 +1,99 @@
+rules_version = '2';
+
+service firebase.storage {
+  match /b/{bucket}/o {
+
+    /* ===================================
+       1️⃣ DEFAULT DENY (MANDATORY)
+    =================================== */
+    match /{allPaths=**} {
+      allow read, write: if false;
+    }
+
+    /* ===================================
+       2️⃣ HELPER FUNCTIONS
+    =================================== */
+    function isAuthenticated() {
+      return request.auth != null;
+    }
+
+    function hasRole(role) {
+      return isAuthenticated() &&
+             request.auth.token.role == role;
+    }
+
+    function isSuperAdmin() {
+      return hasRole('superadmin');
+    }
+
+    function isRestaurantAdmin(restaurantId) {
+      return isAuthenticated() &&
+             request.auth.token.role == 'restaurant_admin' &&
+             request.auth.token.restaurantId == restaurantId;
+    }
+
+    function isRestaurantUser(restaurantId) {
+      return isAuthenticated() &&
+             request.auth.token.restaurantId == restaurantId;
+    }
+
+    function validImage() {
+      return request.resource.contentType.matches('image/(jpeg|jpg|png|webp|gif)');
+    }
+
+    function validPDF() {
+      return request.resource.contentType == 'application/pdf';
+    }
+
+    function sizeUnderLimit(maxMB) {
+      return request.resource.size < maxMB * 1024 * 1024;
+    }
+
+    /* ===================================
+       3️⃣ PUBLIC ASSETS (Menus, Logos, QR Codes)
+    =================================== */
+    match /restaurants/{restaurantId}/public/{allPaths=**} {
+      // Anyone can view menu items and restaurant logos
+      allow read: if true;
+
+      // Only restaurant admin or superadmin can upload/delete
+      allow write: if isSuperAdmin() ||
+                    (isRestaurantAdmin(restaurantId)
+                     && validImage()
+                     && sizeUnderLimit(5));
+    }
+
+    /* ===================================
+       4️⃣ PRIVATE DOCUMENTS (Invoices, Internal Files)
+    =================================== */
+    match /restaurants/{restaurantId}/private/{allPaths=**} {
+      // Only restaurant staff/admin or superadmin can read
+      allow read: if isSuperAdmin() ||
+                   isRestaurantUser(restaurantId);
+
+      // Only restaurant admin can upload
+      allow write: if isSuperAdmin() ||
+                    (isRestaurantAdmin(restaurantId)
+                     && (validPDF() || validImage())
+                     && sizeUnderLimit(10));
+    }
+
+    /* ===================================
+       5️⃣ USER PROFILE IMAGES
+    =================================== */
+    match /users/{userId}/profile/{allPaths=**} {
+      allow read: if true;
+      allow write: if isAuthenticated() &&
+                   request.auth.uid == userId &&
+                   validImage() &&
+                   sizeUnderLimit(3);
+    }
+
+    /* ===================================
+       6️⃣ SYSTEM / SUPERADMIN AREA
+    =================================== */
+    match /system/{allPaths=**} {
+      allow read, write: if isSuperAdmin();
+    }
+  }
+}

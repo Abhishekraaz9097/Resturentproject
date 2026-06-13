@@ -1,0 +1,8 @@
+{
+  "id": "96-3100",
+  "pid": 96,
+  "reflectionServerUrl": "http://localhost:3100",
+  "timestamp": "2025-08-08T05:33:37.392Z",
+  "genkitVersion": "nodejs/1.15.5",
+  "reflectionApiSpecVersion": 1
+}

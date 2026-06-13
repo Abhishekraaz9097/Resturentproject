@@ -1,0 +1,87 @@
+
+rules_version = '2';
+
+service cloud.firestore {
+  match /databases/{database}/documents {
+  
+    // --- Helper Functions ---
+    function isSuperAdmin() {
+      return request.auth.token.role == 'superadmin';
+    }
+
+    function isRestaurantOwner(restaurantId) {
+      return request.auth.token.role == 'restaurant_admin' && request.auth.token.restaurantId == restaurantId;
+    }
+    
+    function isAuthenticated() {
+      return request.auth != null;
+    }
+
+    // --- New Menu Sessions Collection ---
+    // Anyone can read a session (it's public via URL), but it contains no sensitive data.
+    // Only backend (Admin SDK) can create sessions.
+    match /menuSessions/{sessionId} {
+      allow read: if isAuthenticated();
+      allow write: if false; // Server-side only
+    }
+
+    // --- Restaurants Collection ---
+    // SuperAdmins can do anything.
+    // Restaurant owners can read and update their own restaurant document.
+    // Authenticated users (customers) can read restaurant data.
+    match /restaurants/{restaurantId} {
+      allow read: if isAuthenticated();
+      allow list: if isSuperAdmin();
+      allow create: if isSuperAdmin();
+      allow update: if isSuperAdmin() || isRestaurantOwner(restaurantId);
+      allow delete: if isSuperAdmin();
+
+      // --- Menu Subcollection ---
+      // Restaurant owner OR SuperAdmin can manage the menu.
+      // Any authenticated user (customer) can read the menu.
+      match /menu/{menuItemId} {
+        allow read: if isAuthenticated();
+        allow list: if isAuthenticated();
+        allow create, update, delete: if isRestaurantOwner(restaurantId) || isSuperAdmin();
+      }
+      
+      // --- Config Subcollection (Payment/Branding Settings) ---
+      // Only the restaurant owner or a SuperAdmin can manage settings.
+      // Customers should NOT be able to read these directly.
+      match /config/{settingId} {
+          allow read, write: if isRestaurantOwner(restaurantId) || isSuperAdmin();
+      }
+    }
+
+    // --- Orders Collection ---
+    // Customers can create orders for themselves, but ONLY with a valid, unexpired session token.
+    match /orders/{orderId} {
+      allow read: if isSuperAdmin() || resource.data.customerUid == request.auth.uid || isRestaurantOwner(resource.data.restaurantId);
+      
+      allow create: if isAuthenticated() &&
+                       request.auth.uid == request.resource.data.customerUid &&
+                       // Ensure a session ID is provided
+                       request.resource.data.sessionId != null &&
+                       // Get the session document and validate it
+                       exists(/databases/$(database)/documents/menuSessions/$(request.resource.data.sessionId)) &&
+                       get(/databases/$(database)/documents/menuSessions/$(request.resource.data.sessionId)).data.expiresAt > request.time &&
+                       get(/databases/$(database)/documents/menuSessions/$(request.resource.data.sessionId)).data.restaurantId == request.resource.data.restaurantId;
+
+      allow update: if isSuperAdmin() || isRestaurantOwner(resource.data.restaurantId);
+      allow list: if isSuperAdmin() || (isAuthenticated() && request.auth.token.role == 'restaurant_admin'); // Allow list for admins
+      allow delete: if false; // Orders should be cancelled, not deleted.
+    }
+    
+    // --- Chats Collection ---
+    // The restaurant owner or superadmin can read/write/list to any chat in their restaurant.
+    // Customers can only create messages, but not read them back (handled by the app logic).
+    match /chats/{restaurantId}/tables/{tableNumber}/messages/{messageId} {
+      allow read, list: if isRestaurantOwner(restaurantId) || isSuperAdmin();
+      allow create: if (isRestaurantOwner(restaurantId) && request.resource.data.senderType == 'staff') || 
+                       (isAuthenticated() && request.resource.data.senderType == 'customer' && request.resource.data.uid == request.auth.uid) ||
+                       (isSuperAdmin() && request.resource.data.senderType == 'staff');
+      // Generally, messages shouldn't be updated or deleted from the client.
+      allow update, delete: if isRestaurantOwner(restaurantId) || isSuperAdmin();
+    }
+  }
+}

@@ -1,0 +1,11 @@
+# https://www.robotstxt.org/robotstxt.html
+User-agent: *
+Allow: /
+
+# Disallow admin and super-admin sections from being crawled
+Disallow: /admin/
+Disallow: /super-admin/
+Disallow: /kitchen/
+
+# You can add a sitemap here later
+# Sitemap: https://www.yourdomain.com/sitemap.xml
